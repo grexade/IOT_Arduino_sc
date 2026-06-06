@@ -1,0 +1,142 @@
+#include <LiquidCrystal.h>
+#include <Servo.h>
+
+// Pin Definitions
+const int tempPin = A0;      
+const int gasPin = A1;      
+const int pirPin = 2;        
+
+const int fanPin = 3;        
+const int buzzerPin = 8;    
+const int servoPin = 9;      
+
+const int greenPin = 10;    
+const int bluePin = 11;      
+const int redPin = 13;       
+
+// LCD pins: RS, EN, D4, D5, D6, D7
+LiquidCrystal lcd(12, A2, 7, 6, 5, 4);
+Servo gasValve;
+
+// Thresholds
+const float TEMP_WARNING = 30.0;
+const float TEMP_DANGER = 40.0;
+
+const int GAS_WARNING = 300;
+const int GAS_DANGER = 600;
+
+const bool COMMON_ANODE = false;
+
+// RGB LED control function
+void setRGB(bool red, bool green, bool blue) {
+  if (COMMON_ANODE == false) {
+    digitalWrite(redPin, red ? HIGH : LOW);
+    digitalWrite(greenPin, green ? HIGH : LOW);
+    digitalWrite(bluePin, blue ? HIGH : LOW);
+  } else {
+    digitalWrite(redPin, red ? LOW : HIGH);
+    digitalWrite(greenPin, green ? LOW : HIGH);
+    digitalWrite(bluePin, blue ? LOW : HIGH);
+  }
+}
+
+void setup() {
+  Serial.begin(9600);
+
+  lcd.begin(16, 2);
+  gasValve.attach(servoPin);
+
+  pinMode(pirPin, INPUT);
+  pinMode(fanPin, OUTPUT);
+  pinMode(buzzerPin, OUTPUT);
+
+  pinMode(redPin, OUTPUT);
+  pinMode(greenPin, OUTPUT);
+  pinMode(bluePin, OUTPUT);
+
+  // Initial safe state
+  gasValve.write(90);          
+  digitalWrite(fanPin, LOW);   
+  noTone(buzzerPin);
+  setRGB(false, true, false);  
+
+  lcd.setCursor(0, 0);
+  lcd.print("Smart Home IoT");
+  lcd.setCursor(0, 1);
+  lcd.print("System Booting");
+  Serial.println("System started: Smart Home Fire, Gas and Intrusion Alert System");
+  delay(2000);
+  lcd.clear();
+}
+
+void loop() {
+  // Read sensors
+  int gasValue = analogRead(gasPin);
+  int pirState = digitalRead(pirPin);
+
+  int tempReading = analogRead(tempPin);
+  float voltage = tempReading * (5.0 / 1024.0);
+  float tempC = (voltage - 0.5) * 100.0;
+
+  // Serial monitor output
+  Serial.print("Temperature: ");
+  Serial.print(tempC);
+  Serial.print(" C | Gas Level: ");
+  Serial.print(gasValue);
+  Serial.print(" | Motion: ");
+  Serial.println(pirState == HIGH ? "Detected" : "None");
+
+  // LCD top row
+  lcd.setCursor(0, 0);
+  lcd.print("T:");
+  lcd.print((int)tempC);
+  lcd.print("C G:");
+  lcd.print(gasValue);
+  lcd.print("   ");
+
+  // Danger condition
+  if (tempC >= TEMP_DANGER || gasValue >= GAS_DANGER || pirState == HIGH) {
+    setRGB(true, false, false);      
+    tone(buzzerPin, 1000);           
+    digitalWrite(fanPin, HIGH);      
+    gasValve.write(0);               
+
+    lcd.setCursor(0, 1);
+
+    if (pirState == HIGH) {
+      lcd.print("INTRUDER ALERT! ");
+      Serial.println("ALERT: Intrusion detected!");
+    } else if (gasValue >= GAS_DANGER) {
+      lcd.print("GAS DANGER!     ");
+      Serial.println("ALERT: Gas danger detected!");
+    } else {
+      lcd.print("FIRE DANGER!    ");
+      Serial.println("ALERT: Fire/heat danger detected!");
+    }
+  }
+
+  // Warning condition
+  else if (tempC >= TEMP_WARNING || gasValue >= GAS_WARNING) {
+    setRGB(true, true, false);       
+    noTone(buzzerPin);
+    digitalWrite(fanPin, LOW);
+    gasValve.write(90);              
+
+    lcd.setCursor(0, 1);
+    lcd.print("STATUS: WARNING ");
+    Serial.println("WARNING: Sensor value approaching danger level.");
+  }
+
+  // Safe condition
+  else {
+    setRGB(false, true, false);     
+    noTone(buzzerPin);
+    digitalWrite(fanPin, LOW);
+    gasValve.write(90);              
+
+    lcd.setCursor(0, 1);
+    lcd.print("STATUS: SAFE    ");
+  }
+
+  delay(1000);
+}
